@@ -1,0 +1,159 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {buildTracker} from './publish.mjs';
+import {productionHost,productionPages,siteAttribute} from './production.mjs';
+import {demo,slug,fields,extra} from './contract.mjs';
+const source=await buildTracker({production:true});
+function tab(){
+  const network=[],store=new Map();
+  function open(path,query='',mode='LIVE',origin=productionHost,privacy={}) {
+    const dataset={swAnalytics:mode,page:productionPages[path]?.[1]||'SUBSCRIBE',salesCtas:'',demo_requested:'true'};
+    const ctx={crypto,URL,URLSearchParams,AbortSignal,navigator:{userAgent:'Test',...privacy},location:new URL(path+query,origin),
+      sessionStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},
+      document:{referrer:'',querySelector:key=>key==='[data-sw-analytics]'?{dataset}:null,querySelectorAll:()=>[],
+        createElement:()=>({append(){},style:{},children:[]}),body:{append(){}},addEventListener(){}},
+      addEventListener(){},requestAnimationFrame(){},fetch:async(url,options)=>{
+        network.push([new URL(url,origin),options]);return {ok:true,json:async()=>({cid:'01234567-89ab-7def-8123-456789abcdef'})};
+      }};
+    ctx.top=ctx.self=ctx.window=ctx;
+    vm.runInNewContext(source,ctx);
+    return ctx.swSiteAnalytics;
+  }
+  return {network,open};
+}
+test('Only public website pages in LIVE collect without a query flag',()=>{
+  for(const path of Object.keys(productionPages)){
+    const {open,network}=tab();
+    assert.equal(open(path).mode,'live',path);
+    assert.equal(network[0][0].origin,productionHost);
+    assert.equal(network[0][1].method,'POST');
+    assert.equal(network[0][1].credentials,'omit');
+    assert.equal(network[0][1].referrerPolicy,'no-referrer');
+  }
+  assert.equal(productionPages[slug][1],'SNOW_REMOVAL');
+  assert.equal(productionPages['/industries/field-service'][1],'FIELD_SERVICE');
+});
+test('Dev, QA, unknown routes, checkout, preview, DNT and GPC never send live traffic',()=>{
+  const {open,network}=tab();
+  for(const path of ['/subscribe.html','/checkout','/auth/login.html',slug+'-new']) assert.equal(open(path),undefined);
+  for(const mode of ['QA','OFF']) assert.equal(open(slug,'',mode),undefined);
+  for(const origin of ['https://dev-1.servicewand.com','https://other.invalid'])assert.equal(open(slug,'','LIVE',origin),undefined);
+  for(const privacy of [{doNotTrack:'1'},{globalPrivacyControl:true}])assert.equal(open(slug,'','LIVE',productionHost,privacy),undefined);
+  assert.equal(open(slug,'?sw_analytics=preview').mode,'preview');
+  assert.equal(open(slug,'?sw_analytics=test'),undefined);
+  assert.equal(open(slug,'?sw_analytics=off'),undefined);
+  assert.equal(open(demo),undefined);
+  assert.equal(network.length,0);
+});
+test('One visit covers A and B. Attribution is sent only to the intended lead form',async()=>{
+  const {network,open}=tab();
+  const flush=()=>new Promise(resolve=>setImmediate(resolve));
+  open(slug,'?utm_source=partner&utm_content=A&utm_campaign=123');
+  await flush();
+  open(slug,'?utm_source=partner&utm_content=B&utm_campaign=123');
+  await flush();
+  const tracker=open(demo);
+  let captured;
+  const form={cfg:{formTypeCode:'SNOW_REMOVAL_REQUEST_DEMO'},_schema:{attributes:['SW_VISIT_ID','SW_CONTENT','SW_CAMPAIGN_KEY'].map(code=>({code}))},
+    async _createForm(attrs){captured=attrs;return 7;}};
+  tracker.attach(form);
+  await form._createForm({WORK_EMAIL:'mail@example.com'});await flush();
+  assert.equal(captured.SW_CONTENT,'B');
+  assert.equal(captured.SW_CAMPAIGN_KEY,'123');
+  const visits=network.filter(([u])=>u.pathname.endsWith('VISIT_STARTED'));
+  assert.equal(visits.length,1);
+  assert.equal(captured.SW_VISIT_ID,visits[0][0].searchParams.get('visit_id'));
+  assert.equal(network.filter(([u])=>u.searchParams.get('goal_code')==='DEMO_REQUESTED').length,1);
+  for(const [u] of network)assert.doesNotMatch(u.href,/WORK_EMAIL|example.com|dev-1/);
+});
+test('Only the nine defined event schemas are bound to service links',()=>{
+  assert.equal(Object.keys(fields).length,9);
+  for(const [type,base] of Object.entries(fields)){
+    for(const k of (base+' '+(extra[type]||'')).trim().split(' ')){
+      const a=siteAttribute(type,k);
+      assert.equal(a.code,k);
+      assert(!['ACCOUNT_ID','CLIENT_IP','USER_ID','EMAIL'].includes(k));
+    }
+  }
+});
+
+import {configure} from './configure.mjs';
+import {publish} from './publish.mjs';
+function fixture(records={}) {
+  const org={id:712,code:'SERVICEWAND'},system={id:800,code:'SYSTEM'};
+  const data={'core/organization':[org,system],...records};
+  const calls=[];
+  const m=(...keys)=>keys.map(name=>({name})),ref=name=>({name}),eq=(property,value)=>({property,value});
+  const list=async(entity,_mapping,filters=[])=>structuredClone((data[entity]||[]).filter(row=>
+    filters.every(f=>row[f.property]===f.value)));
+  const call=async(path,{entities:[change]})=>{
+    const entity=path.slice(1).replace('/api/','/').replace('/save.json','');
+    const rows=data[entity]??=[];
+    const row=rows.find(x=>x.id===change.id)||{id:1000+calls.length,optimistic:0};
+    const updated=structuredClone(change);
+    for(const k of ['organization','campaign','type','template','workflow']){
+      if(updated[k]){
+        const ref=Object.values(data).flat().find(r=>r.id===updated[k].id)||row[k];
+        updated[k]={id:ref.id,code:ref.code};
+      }
+    }
+    Object.assign(row,updated);
+    row.optimistic++;
+    if(!rows.includes(row))rows.push(row);
+    calls.push([entity,row.code??row.url]);
+  };
+  return {api:{list,call,m,ref,eq},data,calls};
+}
+test('Production creates one technical campaign and nine locally bound links, repeat is a no-op',async()=>{
+  const {data,api,calls}=fixture();
+  const options={production:true,apply:true,backup:async()=>{}};
+  await configure(api,{production:true});
+  assert.equal(calls.length,0);
+  await configure(api,options);
+  assert.equal(data['core-ads/marketing-campaign'].length,1);
+  const links=data['core-ads/short-link'];
+  assert.equal(links.length,9);
+  for(const link of links){
+    assert.equal(link.destinationUrl,productionHost+slug);
+    assert.equal(link.organization.code,'SERVICEWAND');
+    assert.equal(link.campaign.code,'SERVICEWAND_SITE_TRAFFIC');
+    assert(link.queryParameters[link.type.id]);
+    assert(!Object.hasOwn(link.queryParameters[link.type.id],'USER_ID'));
+  }
+  const count=calls.length;
+  await configure(api,options);
+  assert.equal(calls.length,count);
+});
+test('Production form updates preserve fields, hide tracking and use the local owner',async()=>{
+  const organization={id:712,code:'SERVICEWAND'},system={id:800,code:'SYSTEM'};
+  const form={id:42,code:'REQUEST_DEMO_FORM_TYPE',optimistic:1,organization,workflow:{id:99,code:'FORM'},
+    attributes:[{code:'WORK_EMAIL'}],attributeOrder:[{default:[{attributeCode:'WORK_EMAIL',visible:true}]}],
+    nls:{},isAbstract:false,attributeGroups:[]};
+  const block={id:56,code:'REQUEST_DEMO',organization:system,optimistic:1,
+    parameters:['REQUEST_DEMO_FORM_TYPE','REQUEST_DEMO_ORGANIZATION_ID','FORM_PRESENTATION'].map(code=>({code})),
+    javascript:'new DynamicForm({}).mount("#form-container");'};
+  const root={id:57,code:'CORPORATE_LANDING_JTE',organization:system,optimistic:1,parameters:[],html:'</body>',javascript:''};
+  const page={id:78,url:'/request-demo.html',organization,optimistic:1,enabledTemplates:[56],permissions:[],template:{id:57,code:root.code},values:{56:{existing:'keep'}}};
+  const {api,calls}=fixture({'core-cms/form-type':[form],'core-cms/block-template':[block,root],'core-cms/page-context':[page]});
+  const options={production:true,only:'REQUEST_DEMO',apply:true,backup:async()=>{}};
+  await publish(api,options);
+  assert.equal(form.attributes.length,12);
+  assert(form.attributeOrder[0].default.slice(1).every(a=>a.visible===false));
+  assert.equal(page.values[56].REQUEST_DEMO_ORGANIZATION_ID,712);
+  assert.equal(page.values[56].existing,'keep');
+  assert.equal(page.values[57].SW_MODE,'LIVE');
+  assert(!root.javascript.includes('dev-1.servicewand'));
+  assert.equal(calls.length,4);
+  await publish(api,options);
+  assert.equal(calls.length,4);
+});
+test('Visit device options accept tracker values and Core browser classifications',()=>{
+  const device=siteAttribute('VISIT_STARTED','DEVICE_TYPE');
+  assert.equal(device.freeValue,false);
+  for(const name of ['Desktop','Mobile','Tablet']){
+    for(const value of [name.toLowerCase(),name.toUpperCase()]){
+      assert.equal(device.options.find(o=>o.value===value)?.nls.en.NAME,name);
+    }
+  }
+});
