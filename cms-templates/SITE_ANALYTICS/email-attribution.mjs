@@ -37,3 +37,21 @@ export function recipientBindings(link, parameter) {
   group.ACCOUNT_CODE=parameter;
   return bindings;
 }
+
+// An existing deployment may share the type through its organization hierarchy.
+// Reuse that type only after the caller has resolved visibility for the target.
+export function emailCampaignType({owner, code, name, existing, visible, tracking}) {
+  assert(Number.isSafeInteger(owner?.id) && owner.id>0);
+  assert(typeof code==='string' && code.trim() && code===code.trim());
+  assert(typeof name==='string' && name.trim());
+  assert(tracking?.code==='LINK_TRACKING' && !tracking.isAbstract);
+  for(const field of ['ACCOUNT_CODE','MEDIUM','EVENT_KIND','SOURCE'])
+    assert(tracking.attributes.some(a=>a.code===field),'LINK_TRACKING requires '+field);
+  if(existing){
+    assert.equal(existing.code,code);
+    assert(!existing.isAbstract && (existing.organization?.id===owner.id || visible===true),
+      'Existing campaign type must be visible to the target organization');
+    return null;
+  }
+  return {code,organization:{id:owner.id},isAbstract:false,nls:{en:{NAME:name}},attributes:[]};
+}

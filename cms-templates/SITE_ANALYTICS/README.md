@@ -11,6 +11,13 @@ The CMS integration records public website interactions and links confirmed demo
 
 ## Email attribution
 
+Use the application's `emailLinkSetup.campaignType` to resolve the email campaign type.
+Check the code across the deployment and confirm visibility in the target organization.
+The pure `emailCampaignType` helper returns a definition only for a missing type.
+Pass the owner and tracking type resolved in that environment. Set `visible` only after confirming a shared type can be used there. Save only a returned definition, then read the type back and call the helper again. A successful repeat returns null. No distribution or workflow is created.
+
+For a CRM dashboard, configure `marketingAnalytics.access.email` with the permissions required to read distribution data. Keep the existing mode. See [the email tracking handoff](email-backend.md) for message identity, delivery and recipient eligibility checks.
+
 1. For Account recipients, apply `recipientCatalog` from `email-attribution.mjs` to the JSON content of `DISTRIBUTION_PLACEHOLDERS`. Back up the current content first. The additional placeholder is available for the EMAIL channel only. Use it only with public, URL-safe account codes.
 2. In an email campaign, open **Short Links** and create a link to a published form page or enter a URL. The campaign editor sets `LINK_TRACKING`, `EVENT_KIND=REDIRECT`, `MEDIUM=email` and the source from `emailLinkSetup.utmSource` (default `servicewand`). Core adds `utm_campaign`, `utm_medium` and `utm_source` on redirect. You can use a clean destination URL.
 3. Give each mailing a distinct content code and optionally use `utm_term` for the call to action. Each tag accepts up to 64 ASCII letters, digits, underscores or hyphens.

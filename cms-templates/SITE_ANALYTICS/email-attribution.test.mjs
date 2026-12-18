@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {recipientCatalog,recipientBindings} from './email-attribution.mjs';
+import {recipientCatalog,recipientBindings,emailCampaignType} from './email-attribution.mjs';
 
 test('Account email ref leaves the template catalog intact on repeat',()=>{
   const catalog={recipient:{children:{firstName:{}}},distribution:{children:{code:{}}},tracking:{children:{logoUrl:{}}}};
@@ -25,4 +25,17 @@ test('Bind ref to account code on shared email redirects only',()=>{
   assert.throws(()=>recipientBindings(link,'placement'));
   link.attributes[7].EVENT_KIND.value='LOGO_LOADED';
   assert.throws(()=>recipientBindings(link));
+});
+
+test('Email campaign setup reuses an existing type and rejects an incomplete tracking contract',()=>{
+  const input={owner:{id:12},code:'EMAIL',name:'Email campaign',
+    tracking:{code:'LINK_TRACKING',attributes:['ACCOUNT_CODE','MEDIUM','EVENT_KIND','SOURCE'].map(code=>({code}))}};
+  const created=emailCampaignType(input);
+  assert.deepEqual(created,{organization:{id:12},code:'EMAIL',nls:{en:{NAME:'Email campaign'}},isAbstract:false,attributes:[]});
+  assert.equal(emailCampaignType({...input,existing:created}),null);
+  const existing={...created,organization:{id:1}};
+  assert.throws(()=>emailCampaignType({...input,existing}));
+  assert.equal(emailCampaignType({...input,existing,visible:true}),null);
+  assert.throws(()=>emailCampaignType({...input,existing:{...created,isAbstract:true}}));
+  assert.throws(()=>emailCampaignType({...input,tracking:{code:'LINK_TRACKING',attributes:[]}}));
 });
