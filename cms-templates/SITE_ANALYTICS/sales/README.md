@@ -14,3 +14,5 @@ The dashboard uses four website lead form types, the form's `MARKETING_LEAD` met
 In the ServiceWand app set `UI_CONFIG.marketingAnalytics.mode` to `CRM`. Keep `websiteOnly: true` for older clients. Real → Funnel requires the SERVICEWAND organization and form read access. Check that the lead and meeting links open for a sales user, and that canceled demos are excluded from held demos. Confirm that Real makes no subscription, invoice or order requests.
 
 To hide the CRM funnel, set the mode to `WEBSITE`. Keep lead history and appointments intact. Run `node --test configure.test.mjs` here for offline provisioning tests.
+
+A repeat run also checks the script capabilities, the sole exposed function and the order, Java types and required flags of its parameters. A mismatch stops the run before writes. Review the existing script configuration before retrying.

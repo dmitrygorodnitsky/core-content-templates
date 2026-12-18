@@ -18,3 +18,7 @@ An authorized release operator supplies the Core client (`list`, `call`, `m`, `r
 Use `?sw_analytics=preview` for local inspection without posting events and `?sw_analytics=off` to opt out for the tab. Live tracking respects Do Not Track and Global Privacy Control. For an authorized live check, compare event IDs with the Impression journal and match the initial event by visit ID. HTTP 202 only confirms acceptance. Intercept form submission in browser tests to avoid creating leads.
 
 To suspend collection, set `SW_MODE=OFF` for the configured pages and blog article template. Restore the matching saved templates, page settings and app configuration for a rollback. Keep the event history and submitted forms.
+
+When testing browser history, follow placement A to the form, open placement B in the same tab, then return to the cached form. Its submission must keep the original visit for the same campaign and use B as its last touch. Repeat with tracking disabled in the tab and verify that the cached page sends no events or attribution fields.
+
+See [CRM setup](sales/README.md) and [report compatibility](reports/README.md) for the corresponding sales and dashboard configuration.

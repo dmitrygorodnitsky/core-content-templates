@@ -124,9 +124,9 @@ WITH args AS (
 ), dimensions AS (
  -- Match project.ts safe labels. Restrict leading spreadsheet operators in exported text.
  SELECT v.vid,v.campaign,v.at_time,v.at_time::date AS visit_day,
-        CASE WHEN v.landing ~ '^[[:alnum:]_./ -]{1,100}$' AND v.landing !~ '^ *-' THEN v.landing ELSE '' END AS landing,
-        CASE WHEN v.source ~ '^[[:alnum:]_./ -]{1,100}$' AND v.source !~ '^ *-' THEN v.source ELSE '' END AS source,
-        CASE WHEN v.medium ~ '^[[:alnum:]_./ -]{1,100}$' AND v.medium !~ '^ *-' THEN v.medium ELSE '' END AS medium
+        CASE WHEN v.landing ~ '^[[:alnum:]_./ -]{1,100}$' THEN CASE WHEN v.landing ~ '^ *-' THEN '~'||v.landing ELSE v.landing END ELSE '' END AS landing,
+        CASE WHEN v.source ~ '^[[:alnum:]_./ -]{1,100}$' THEN CASE WHEN v.source ~ '^ *-' THEN '~'||v.source ELSE v.source END ELSE '' END AS source,
+        CASE WHEN v.medium ~ '^[[:alnum:]_./ -]{1,100}$' THEN CASE WHEN v.medium ~ '^ *-' THEN '~'||v.medium ELSE v.medium END ELSE '' END AS medium
  FROM selected v CROSS JOIN filters a WHERE a.dashboard
 ), buckets AS (
  -- Aggregate each child set before joining. Two views and two forms are not four leads.
@@ -174,8 +174,8 @@ WITH args AS (
  UNION ALL
  SELECT 'FORM','','','','','','', (qualified_at IS NOT NULL)::int::text, held::int::text,
         o.form_id::text,form_type,o.campaign,
-        CASE WHEN first_link ~ '^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$' THEN first_link ELSE '' END,
-        CASE WHEN last_link ~ '^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$' THEN last_link ELSE '' END,
+        CASE WHEN first_link ~ '^[a-zA-Z0-9_.-]+$' THEN CASE WHEN first_link LIKE '-%' THEN '~'||first_link ELSE first_link END ELSE '' END,
+        CASE WHEN last_link ~ '^[a-zA-Z0-9_.-]+$' THEN CASE WHEN last_link LIKE '-%' THEN '~'||last_link ELSE last_link END ELSE '' END,
         d.visit_day::text,d.landing,CASE WHEN d.medium='none' THEN d.source ELSE d.medium END,'','',
         d.source,(extract(epoch FROM coalesce(g.at_time,o.created))*1000)::bigint::text,coalesce(g.goal,''),'','',NULL
  FROM current_leads o CROSS JOIN filters a LEFT JOIN dimensions d ON d.vid=o.vid

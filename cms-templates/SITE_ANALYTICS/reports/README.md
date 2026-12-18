@@ -62,3 +62,9 @@ For acceptance compare each tab with its native version for the same dates, firs
 | Owner / backup | Report configuration and frontend maintainers respectively. No individual assignees specified. |
 | Evidence | Companion UI branch `codex/marketing-overview-csv`. Run `node_modules/.bin/vitest run src/pages/MarketingAnalytics` from core-ui and rebuild the archives as above. |
 | Follow-up | Traffic still returns one row per eligible event. Check report size and generation time before extending the date range or audience. |
+
+## Attribution across reporting windows
+
+Use MARKETING_OVERVIEW 0.4.2 and MARKETING_TRAFFIC 1.1.0 with the companion dashboard. Overview prefixes leading minus signs in exported dimensions and link codes with `~`. Decode that prefix before filtering or opening the native timeline. This preserves UTM values such as `-email`.
+
+With the optional `VISIT_KEYS` parameter empty, Traffic keeps the selected UTC dates. For an older source form the dashboard can request a comma-separated batch of up to 100 hashed visit IDs from the existing CSV results. This lookup searches the same organization across dates for the matching visit, page and goal events and their redirects. Keep those rows separate from the selected period's totals. Only credit a short link when its redirect matches the visit and precedes submission. A matching campaign on a long UTM link needs no short-link code.

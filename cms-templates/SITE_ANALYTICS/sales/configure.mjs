@@ -66,10 +66,18 @@ export async function configureSales({list,m,ref,eq,call}, {apply=false,producti
   const pending=[];
   function verify(entity,expected,row) {
     for(const [name,value] of Object.entries(expected)){
-      if(name==='nls'||name==='metadata')continue;
+      if(name==='nls')continue;
       const actual=row[name];
       const label=entity+' '+expected.code+' differs in '+name;
-      if(reference.has(name))assert(value.id && actual?.id===value.id,label);
+      if(name==='metadata'){
+        assert(Array.isArray(actual?.CAPABILITIES) && value.CAPABILITIES.every(c=>actual.CAPABILITIES.includes(c)),label+' CAPABILITIES');
+        const functions=actual.FUNCTIONS;
+        assert(Array.isArray(functions) && functions.length===1 && functions[0]?.name==='record' &&
+          Array.isArray(functions[0].parameters),label+' FUNCTIONS');
+        assert.deepEqual(functions[0].parameters.map(({name,type,required})=>({name,type,required})),
+          value.FUNCTIONS[0].parameters,label+' record parameters');
+      }
+      else if(reference.has(name))assert(value.id && actual?.id===value.id,label);
       else if(name==='attributes' && entity==='core-svc/project-type'){
         const types=actual?.find(a=>a.code==='TASK_TYPES');
         assert(types?.required && types.multiselect && types.className===value[0].className,label);
@@ -82,7 +90,7 @@ export async function configureSales({list,m,ref,eq,call}, {apply=false,producti
   for(const [entity,data] of plan){
     const scope=entity==='core/script'?'SYSTEM':org;
     data.organization={id:owner.id};
-    const extra=Object.keys(data).filter(k=>!['nls','metadata','code'].includes(k))
+    const extra=Object.keys(data).filter(k=>!['nls','code'].includes(k))
       .map(k=>reference.has(k)?ref(k,'identifier',['id']):{name:k});
     if(production && entity==='core-svc/project' && !data.attributes)extra.push(...m('attributes'));
     const read=()=>lookup(entity,data.code,extra,scope,false);

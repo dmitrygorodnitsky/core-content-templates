@@ -28,8 +28,11 @@ SELECT 'ROW', '', {projections} FROM data
 ORDER BY row_kind, 3, 4
 """
     name = "Marketing" + key.title()
-    build.build(output / ("MARKETING_" + key.upper() + ".zip"), name=name, version="1.0.1",
-                xml=build.template(query, ("row_kind", "row_count", *columns), name, build.PARAMETERS[:3], ()))
+    parameters = build.PARAMETERS[:3]
+    if key == "traffic":
+        parameters += (("VISIT_KEYS", "String", '""'),)
+    build.build(output / ("MARKETING_" + key.upper() + ".zip"), name=name, version="1.1.0" if key == "traffic" else "1.0.1",
+                xml=build.template(query, ("row_kind", "row_count", *columns), name, parameters, ()))
 
 
 if __name__ == "__main__":

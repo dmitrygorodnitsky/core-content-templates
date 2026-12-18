@@ -9,15 +9,17 @@ function tab(){
   const network=[],store=new Map();
   function open(path,query='',mode='LIVE',origin=productionHost,privacy={}) {
     const dataset={swAnalytics:mode,page:productionPages[path]?.[1]||'SUBSCRIBE',salesCtas:'',demo_requested:'true'};
-    const ctx={crypto,URL,URLSearchParams,AbortSignal,navigator:{userAgent:'Test',...privacy},location:new URL(path+query,origin),
+    const listeners={};
+    const ctx={clearTimeout,crypto,URL,URLSearchParams,AbortSignal,navigator:{userAgent:'Test',...privacy},location:new URL(path+query,origin),
       sessionStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},
       document:{referrer:'',querySelector:key=>key==='[data-sw-analytics]'?{dataset}:null,querySelectorAll:()=>[],
         createElement:()=>({append(){},style:{},children:[]}),body:{append(){}},addEventListener(){}},
-      addEventListener(){},requestAnimationFrame(){},fetch:async(url,options)=>{
+      addEventListener(key,fn){listeners[key]=fn;},requestAnimationFrame(){},fetch:async(url,options)=>{
         network.push([new URL(url,origin),options]);return {ok:true,json:async()=>({cid:'01234567-89ab-7def-8123-456789abcdef'})};
       }};
     ctx.top=ctx.self=ctx.window=ctx;
     vm.runInNewContext(source,ctx);
+    if(ctx.swSiteAnalytics)ctx.swSiteAnalytics.dispatch=key=>listeners[key]({persisted:true});
     return ctx.swSiteAnalytics;
   }
   return {network,open};
@@ -155,5 +157,40 @@ test('Visit device options accept tracker values and Core browser classification
     for(const value of [name.toLowerCase(),name.toUpperCase()]){
       assert.equal(device.options.find(o=>o.value===value)?.nls.en.NAME,name);
     }
+  }
+});
+
+test('cached form uses the latest click and honours a later tab opt-out',async()=>{
+  for(const next of ['B','other campaign','off']){
+    const {open,network}=tab();
+    const landing=(link,campaign)=>'?utm_source=partner&utm_content='+link+'&sl='+link+
+      '&utm_campaign='+campaign+'&cid=01234567-89ab-7def-8123-456789abcde'+(link==='A'?'1':'2');
+    const page=open(demo,landing('A',123));
+    let saved;
+    const form={cfg:{formTypeCode:'SNOW_REMOVAL_REQUEST_DEMO'},
+      _schema:{attributes:['SW_VISIT_ID','SW_LINK_CODE','SW_CID','SW_CONTENT','SW_CAMPAIGN_KEY'].map(code=>({code}))},
+      async _createForm(attrs){saved=attrs;return 7;}};
+    page.attach(form);
+    page.dispatch('pagehide');
+    const campaign=next==='other campaign'?456:123;
+    open(slug,next==='off'?'?sw_analytics=off':landing('B',campaign));
+    await new Promise(resolve=>setImmediate(resolve));
+    const before=network.length;
+    page.dispatch('pageshow');
+    await form._createForm({original:true});
+    await new Promise(resolve=>setImmediate(resolve));
+    if(next==='off'){
+      assert.deepEqual(saved,{original:true});
+      assert.equal(network.length,before);
+      continue;
+    }
+    const starts=network.filter(([u])=>u.pathname.endsWith('VISIT_STARTED'));
+    assert.equal(starts.length,campaign===123?1:2);
+    assert.equal(saved.SW_VISIT_ID,starts.at(-1)[0].searchParams.get('visit_id'));
+    assert.equal(saved.SW_CAMPAIGN_KEY,String(campaign));
+    assert.equal(saved.SW_CONTENT,'B');
+    assert.equal(saved.SW_LINK_CODE,'B');
+    assert.equal(saved.SW_CID,'01234567-89ab-7def-8123-456789abcde2');
+    assert.equal(network.at(-1)[0].searchParams.get('cid'),saved.SW_CID);
   }
 });

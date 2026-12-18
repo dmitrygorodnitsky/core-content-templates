@@ -40,6 +40,9 @@
     if (!['test','preview'].includes(mode)) return;
   }
   const preview = mode === 'preview';
+  let suspended=false;
+  const optedOut=()=>production && !preview && (navigator.globalPrivacyControl ||
+    navigator.doNotTrack==='1' || read(modeKey)==='off');
   const storage = modeKey + ':' + mode;
   const uuid = () => crypto.randomUUID();
   const validCid = v => /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v);
@@ -95,6 +98,7 @@
     };
   };
   const send = async (type,fields,control) => {
+    if(optedOut()) throw Error('Tracking disabled');
     const query = new URLSearchParams(control);
     for(const [k,v] of Object.entries(fields)) if(v!=='' && v!=null) query.set(k.toLowerCase(),v);
     const url='/core-ads/r/SERVICEWAND_SITE_'+type+'?'+query;
@@ -104,12 +108,14 @@
   };
   let ready, view, seen, thresholds;
   function save() {
+    if(suspended || optedOut()) return;
     const current=read(storage);
     if(current && current.id!==visit.id && current.at>visit.at) return;
     if(current?.id===visit.id && current.at>visit.at) return;
     put(storage,visit);
   }
   function emit(type,values,eventId=uuid()) {
+    if(suspended || optedOut()) return;
     const record=note(type,values,preview?'preview':'pending');
     if(preview) return;
     // A fast navigation can discard the response to op=start. Keep the original
@@ -128,12 +134,12 @@
       record.status='accepted';
     }).catch(()=>{ record.status='failed'; });
   }
-  function start(first,touch,cid) {
+  function start(first,touch,cid,updateTouch=explicit) {
     view=uuid(); seen=new Set(); thresholds=new Set();
     if(first) visit={id:uuid(),at:Date.now(),first:touch,last:touch,goals:[],cid};
     else {
       visit.at=Date.now();
-      if (explicit) {visit.last=touch;delete visit.cta;delete visit.click;delete visit.from;}
+      if (updateTouch) {visit.last=touch;delete visit.cta;delete visit.click;delete visit.from;}
       if (cid) visit.cid=cid;
     }
     const pending=visit.pending;
@@ -166,6 +172,7 @@
     emit('PAGE_VIEW',{...page(),VISIT_ID:visit.id,...visit.last});
   }
   function active(){
+    if(suspended || optedOut()) return;
     const now=Date.now();
     if(now-visit.at>=idle) start(true,{SOURCE:'direct',MEDIUM:'none'},'');
     else if(now-visit.at>1000) {visit.at=now;save();}
@@ -238,8 +245,34 @@
   addEventListener('scroll',safe(()=>{active();schedule();}),{passive:true});
   addEventListener('resize',schedule);
   document.addEventListener('visibilitychange',safe(()=>{if(!document.hidden) active();measure();}));
-  addEventListener('pagehide',()=>{timers.forEach(clearTimeout);timers.clear();});
-  addEventListener('pageshow',schedule);
+  // A restored document still holds the old visit and the old delivery promise.
+  // Never replay its URL as a fresh campaign click.
+  addEventListener('pagehide',event=>{
+    suspended=event.persisted;
+    timers.forEach(clearTimeout);timers.clear();
+    clearTimeout(calcTimer);
+  });
+  function syncVisit(restored=false){
+    const latest=read(storage);
+    if(!latest?.id || !latest.last) return;
+    const changed=visit.id!==latest.id;
+    if(!restored && !changed && latest.pending && visit.pending) return;
+    visit=latest;
+    if(Date.now()-visit.at>=idle) return;
+    if(changed || latest.pending){
+      attempt=undefined;started=false;
+      start(false,latest.last,latest.cid,false);
+    }else ready=Promise.resolve(latest.cid);
+  }
+  addEventListener('pageshow',safe(event=>{
+    if(event.persisted){
+      if(optedOut()) return;
+      suspended=false;
+      syncVisit(true);
+      active();
+    }
+    schedule();
+  }));
   if(window.ResizeObserver) new ResizeObserver(schedule).observe(document.body);
   const article=document.querySelector('[data-blog-document]');
   if(article && window.MutationObserver)new MutationObserver(schedule).observe(article,{attributes:true,attributeFilter:['data-blog-render-state']});
@@ -342,9 +375,10 @@
       SW_CONTENT:visit.last.CONTENT,SW_CID:visit.cid,SW_MEDIUM:visit.last.MEDIUM,SW_LINK_CODE:visit.last.LINK_CODE};
   }
   function checkout(stage,value){
+    if(suspended || optedOut()) return;
     if(config.page!=='SUBSCRIBE')return;
     if(stage==='SUBMIT'){
-      active();startForm();attempt=uuid();formEvent('SUBMIT');
+      syncVisit();active();startForm();attempt=uuid();formEvent('SUBMIT');
       if(!preview){
         const attrs=value.attributes[value.type.id];
         for(const [k,v] of Object.entries(trackingValues()))if(v)attrs[k]={value:v};
@@ -362,7 +396,8 @@
     const original=form._createForm;
     form._createForm=async function(attrs,...args){
       const tracking=safe(()=>{
-        active();attempt=attempt||uuid();formEvent('SUBMIT');
+        if(suspended || optedOut()) return;
+        syncVisit();active();attempt=attempt||uuid();formEvent('SUBMIT');
         const values=trackingValues();
         return Object.fromEntries(Object.entries(values).filter(([key,v])=>v&&this._schema?.attributes?.some(a=>a.code===key)));
       })();

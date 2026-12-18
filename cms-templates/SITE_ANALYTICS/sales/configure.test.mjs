@@ -70,3 +70,20 @@ test('production isolates the calendar project and task from support workflows',
   assert.deepEqual((await configureSales(api,{...options,apply:true})).changes,[]);
   assert.equal(writes.length,6);
 });
+
+test('repeat setup rejects missing capabilities and a changed record contract before writing',async()=>{
+  for(const damage of [
+    meta=>{meta.CAPABILITIES=['CORE'];},
+    meta=>{meta.FUNCTIONS=[];},
+    meta=>{meta.FUNCTIONS[0].parameters.reverse();},
+    meta=>{meta.FUNCTIONS[0].parameters[0].type='java.lang.String';},
+    meta=>{meta.FUNCTIONS[0].parameters[2].required=false;},
+  ]){
+    const {api,data,writes}=fixture();
+    await configureSales(api,{apply:true});
+    damage(data.get('core/script').metadata);
+    await assert.rejects(configureSales(api),/metadata/);
+    await assert.rejects(configureSales(api,{apply:true}),/metadata/);
+    assert.equal(writes.length,4);
+  }
+});

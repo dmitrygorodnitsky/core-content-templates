@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 import zipfile
 
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 NAME = "MarketingOverview"
 COLUMNS = (
     "row_kind", "visits", "page_views", "leads", "converted", "conversion_pct",
