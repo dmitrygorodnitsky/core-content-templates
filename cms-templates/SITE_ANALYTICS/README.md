@@ -1,0 +1,20 @@
+# ServiceWand website analytics
+
+The CMS integration records public website interactions and links confirmed demo, partner and early access requests to their visit. It uses existing Core Ads and CMS APIs. No code runs on import.
+
+## Production scope
+
+- `production.mjs` defines the public routes, including the blog article template. The live tracker checks both the origin and the page code. Checkout and subscription pages are excluded from this route list.
+- `configure.mjs` resolves local IDs and verifies the event types, the technical campaign `SERVICEWAND_SITE_TRAFFIC` and its nine event links. The device options cover both the browser's lowercase values and Core's uppercase values.
+- `publish.mjs` binds the four lead forms to their local form types, adds hidden attribution fields and applies the tracker and goal settings. `rules.mjs` limits CMS rules to known interaction goals.
+- In the ServiceWand app, `UI_CONFIG.marketingAnalytics.websiteOnly` limits Real reports to the website and forms. The technical campaign opens the report with all campaigns selected.
+
+## Verification and release
+
+Run `node --test production.test.mjs` in this directory with Node 22. The tests use in-memory fixtures.
+
+An authorized release operator supplies the Core client (`list`, `call`, `m`, `ref`, `eq`) to `configure` and `publish`. Use `{production:true}` explicitly for both functions. The default profile targets the development pilot. Run without `apply` first and review the organization, form workflows and proposed changes. Export the existing configuration and CMS objects before writing. Run `configure` before `publish`, passing `apply:true` and a backup callback to each. Repeat the read-only checks to verify that no further changes are proposed.
+
+Use `?sw_analytics=preview` for local inspection without posting events and `?sw_analytics=off` to opt out for the tab. Live tracking respects Do Not Track and Global Privacy Control. For an authorized live check, compare event IDs with the Impression journal and match the initial event by visit ID. HTTP 202 only confirms acceptance. Intercept form submission in browser tests to avoid creating leads.
+
+To suspend collection, set `SW_MODE=OFF` for the configured pages and blog article template. Restore the matching saved templates, page settings and app configuration for a rollback. Keep the event history and submitted forms.
