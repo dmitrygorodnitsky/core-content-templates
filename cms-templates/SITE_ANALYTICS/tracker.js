@@ -85,9 +85,9 @@
   const incoming = historyLoad ? {SOURCE:'direct',MEDIUM:'none'} : {
     SOURCE:token('utm_source') || (engine ? engine[1] : external ? 'referral' : 'direct'),
     MEDIUM:token('utm_medium') || (engine ? 'organic' : external ? 'referral' : 'none'),
-    CAMPAIGN_KEY:token('utm_campaign'), CONTENT:token('utm_content'), LINK_CODE:link
+    CAMPAIGN_KEY:token('utm_campaign'), CONTENT:token('utm_content'), TERM:token('utm_term'), LINK_CODE:link
   };
-  const explicit = !historyLoad && (external || link || ['utm_source','utm_medium','utm_campaign','utm_content'].some(token));
+  const explicit = !historyLoad && (external || link || ['utm_source','utm_medium','utm_campaign','utm_content','utm_term'].some(token));
   let visit = read(storage);
   const newSource = explicit && ['SOURCE','MEDIUM','CAMPAIGN_KEY'].some(k=>incoming[k]!==visit?.last?.[k]);
   const page = () => ({PAGE_VIEW_ID:view, PAGE_CODE:config.page});
@@ -375,7 +375,8 @@
   function trackingValues(){
     return {SW_VISIT_ID:visit.id,SW_CLICK_ID:visit.click,SW_PAGE_CODE:visit.from||config.page,
       SW_FIRST_SOURCE:visit.first.SOURCE,SW_LAST_SOURCE:visit.last.SOURCE,SW_CAMPAIGN_KEY:visit.last.CAMPAIGN_KEY,
-      SW_CONTENT:visit.last.CONTENT,SW_CID:visit.cid,SW_MEDIUM:visit.last.MEDIUM,SW_LINK_CODE:visit.last.LINK_CODE};
+      SW_CONTENT:visit.last.CONTENT,...(config.page!=='SUBSCRIBE' && visit.last.TERM ? {SW_TERM:visit.last.TERM} : {}),
+      SW_CID:visit.cid,SW_MEDIUM:visit.last.MEDIUM,SW_LINK_CODE:visit.last.LINK_CODE};
   }
   function checkout(stage,value){
     if(suspended || optedOut()) return;

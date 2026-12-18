@@ -142,7 +142,7 @@ export async function publish({call,list,m,ref,eq},{apply=false,backup,disable=f
       for(const key of Object.keys(values))assert(block.parameters.some(x=>x.code===key),key);
       bindings.set(page,[[block.id,values]]);
     }
-    const keys=production?[...tags,'CTA_SOURCE']:tags;
+    const keys=page==='SUBSCRIBE'?tags:[...tags,'SW_TERM',...(production?['CTA_SOURCE']:[])];
     const missing=keys.filter(key=>!t.attributes.some(a=>a.code===key));
     if(production){
       for(const field of t.attributes.filter(a=>keys.includes(a.code))){

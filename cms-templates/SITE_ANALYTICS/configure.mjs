@@ -99,8 +99,26 @@ export async function configure({list,call,m,ref,eq}, {apply=false,backup,only,p
       assert.equal(link.campaign?.id,campaign?.id);
       assert.equal(link.type.id,type.id);
       assert.equal(link.enabled,true);
-      assert.deepEqual(link.queryParameters,bindings);
       assert.equal(link.destinationUrl,destinationUrl);
+      if(bindings[type.id].TERM && !Object.hasOwn(link.queryParameters?.[type.id]??{},'TERM')){
+        const old=structuredClone(bindings);
+        delete old[type.id].TERM;
+        assert.deepEqual(link.queryParameters,old,linkCode+' unexpected bindings');
+        console.log(linkCode,'bind TERM');
+        if(!apply)continue;
+        const before=await one('core-ads/short-link',linkCode,[...m('id','code','queryParameters','enabled','destinationUrl','attributes'),ref('organization'),ref('campaign'),ref('type')],site);
+        // Updating the declaring type also increments its nested optimistic version.
+        const expected=structuredClone(link);
+        if(Object.hasOwn(expected.type,'optimistic'))expected.type.optimistic=type.optimistic;
+        assert.deepEqual(before,expected,'Short link changed before update');
+        await save('short-link',{id:link.id,queryParameters:bindings});
+        const updated=await one('core-ads/short-link',linkCode,[...m('id','code','queryParameters','enabled','destinationUrl','attributes'),ref('organization'),ref('campaign'),ref('type')],site);
+        const after={...before,queryParameters:bindings};
+        if(Object.hasOwn(before,'optimistic'))after.optimistic=before.optimistic+1;
+        assert.deepEqual(updated,after);
+        link=updated;
+      }
+      assert.deepEqual(link.queryParameters,bindings);
     }
     console.log(linkCode,link?'verified':'missing');
   }

@@ -9,9 +9,20 @@ The CMS integration records public website interactions and links confirmed demo
 - `publish.mjs` binds the four lead forms to their local form types, adds hidden attribution fields and applies the tracker and goal settings. `rules.mjs` limits CMS rules to known interaction goals.
 - In the ServiceWand app, `UI_CONFIG.marketingAnalytics.websiteOnly` limits Real reports to the website and forms. The technical campaign opens the report with all campaigns selected.
 
+## Email attribution
+
+1. For Account recipients, apply `recipientCatalog` from `email-attribution.mjs` to the JSON content of `DISTRIBUTION_PLACEHOLDERS`. Back up the current content first. The additional placeholder is available for the EMAIL channel only. Use it only with public, URL-safe account codes.
+2. In an email campaign, open **Short Links** and create a link to a published form page or enter a URL. The campaign editor sets `LINK_TRACKING`, `EVENT_KIND=REDIRECT`, `MEDIUM=email` and the source from `emailLinkSetup.utmSource` (default `servicewand`). Core adds `utm_campaign`, `utm_medium` and `utm_source` on redirect. You can use a clean destination URL.
+3. Give each mailing a distinct content code and optionally use `utm_term` for the call to action. Each tag accepts up to 64 ASCII letters, digits, underscores or hyphens.
+4. Choose **Copy email template link** and paste the full URL into the email template. It ends in `?ref=${recipient.ref}`. Preview the rendered link with a synthetic Account before sending.
+
+New email links bind `ref` to `ACCOUNT_CODE`. For an existing link, check its source and apply `recipientBindings(link)` to its `queryParameters` if needed. Keep account codes out of the destination URL.
+
+The redirect records the reference. Join its correlation ID to the visit, goal and submitted form (`SW_CID`). The landing page and form do not need the reference. The first page records the visit's initial `TERM`. Later views, goals and the form's hidden `SW_TERM` follow the latest placement. A forwarded email still points to the original account. Treat the reference as an attribution hint only. It cannot verify the visitor's identity or identify a specific send attempt.
+
 ## Verification and release
 
-Run `node --test production.test.mjs` in this directory with Node 22. The tests use in-memory fixtures.
+Run `node --test *.test.mjs sales/*.test.mjs` in this directory with Node 22. The tests use in-memory fixtures.
 
 An authorized release operator supplies the Core client (`list`, `call`, `m`, `ref`, `eq`) to `configure` and `publish`. Use `{production:true}` explicitly for both functions. The default profile targets the development pilot. Run without `apply` first and review the organization, form workflows and proposed changes. Export the existing configuration and CMS objects before writing. Run `configure` before `publish`, passing `apply:true` and a backup callback to each. Repeat the read-only checks to verify that no further changes are proposed.
 

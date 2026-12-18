@@ -140,7 +140,8 @@ test('Production form updates preserve fields, hide tracking and use the local o
   const {api,calls}=fixture({'core-cms/form-type':[form],'core-cms/block-template':[block,root],'core-cms/page-context':[page]});
   const options={production:true,only:'REQUEST_DEMO',apply:true,backup:async()=>{}};
   await publish(api,options);
-  assert.equal(form.attributes.length,12);
+  assert.equal(form.attributes.length,13);
+  assert(form.attributes.some(a=>a.code==='SW_TERM'&&!a.required));
   assert(form.attributeOrder[0].default.slice(1).every(a=>a.visible===false));
   assert.equal(page.values[56].REQUEST_DEMO_ORGANIZATION_ID,712);
   assert.equal(page.values[56].existing,'keep');
@@ -221,4 +222,53 @@ test('Back without page cache keeps the latest visit and does not replay the old
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(network.at(-1)[0].searchParams.get('cid'),new URLSearchParams(a).get('cid'));
   }
+});
+
+test('Email CTA term survives navigation, changes with the latest placement and never copies ref',async()=>{
+  const {open,network}=tab();
+  const flush=()=>new Promise(resolve=>setImmediate(resolve));
+  const query='?utm_campaign=110&utm_medium=email&utm_source=sw&utm_content=offer';
+  open(slug,query+'&utm_term=header&ref=opaque_account');
+  await flush();
+  open(slug,query+'&utm_term=footer&ref=opaque_account');
+  await flush();
+  const tracker=open(demo);
+  const form={cfg:{formTypeCode:'SNOW_REMOVAL_REQUEST_DEMO'},_schema:{attributes:[{code:'SW_TERM'}]},
+    async _createForm(attrs){assert.equal(attrs.SW_TERM,'footer');return 71;}};
+  tracker.attach(form);
+  await form._createForm({});await flush();
+  const terms=kind=>network.filter(([u])=>u.pathname.endsWith(kind)).map(([u])=>u.searchParams.get('term'));
+  assert.deepEqual(terms('VISIT_STARTED'),['header']);
+  assert.deepEqual(terms('PAGE_VIEW'),['header','footer','footer']);
+  assert.equal(terms('GOAL_COMPLETED').at(-1),'footer');
+  open(slug,query+'&utm_term=mail%40example.org');
+  await flush();
+  assert.equal(terms('PAGE_VIEW').at(-1),null);
+  for(const [u] of network)assert.doesNotMatch(u.href,/opaque_account|example.org/);
+});
+
+test('Existing technical links gain only the missing term binding once',async()=>{
+  const {data,api,calls}=fixture();
+  const options={production:true,apply:true,backup:async()=>{}};
+  await configure(api,options);
+  const links=data['core-ads/short-link'];
+  const type=data['core-ads/impression-type'].find(t=>t.code==='PAGE_VIEW');
+  const link=links.find(l=>l.type.id===type.id);
+  const params=link.queryParameters[type.id];
+  assert.equal(params.TERM,'term');
+  const expected=structuredClone(link.queryParameters);
+  delete params.TERM;
+  type.attributes=type.attributes.filter(a=>a.code!=='TERM');
+  calls.length=0;
+  await configure(api,{...options,apply:false});
+  assert.equal(calls.length,0);
+  await configure(api,options);
+  assert.deepEqual(link.queryParameters,expected);
+  assert(type.attributes.some(a=>a.code==='TERM'));
+  await configure(api,options);
+  assert.deepEqual(calls.map(([entity])=>entity),['core-ads/impression-type','core-ads/short-link']);
+  delete link.queryParameters[type.id].TERM;
+  link.queryParameters[type.id].CONTENT='other';
+  await assert.rejects(configure(api,options),/unexpected bindings/);
+  assert.equal(calls.length,2);
 });
