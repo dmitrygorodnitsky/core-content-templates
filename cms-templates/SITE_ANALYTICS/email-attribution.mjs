@@ -18,7 +18,7 @@ export function recipientCatalog(content) {
   return JSON.stringify(tree,null,2);
 }
 
-export function recipientBindings(link) {
+export function recipientBindings(link, parameter) {
   assert.equal(link.type.code,'LINK_TRACKING');
   const id=link.type.id;
   assert.equal(link.attributes?.[id]?.MEDIUM?.value,'email');
@@ -26,12 +26,14 @@ export function recipientBindings(link) {
   assert(!link.attributes[id].ACCOUNT_CODE?.value,'Fixed account code on shared link');
   const bindings=structuredClone(link.queryParameters??{});
   const group=bindings[id]??={};
+  parameter??=group.ACCOUNT_CODE??'ref';
+  assert(typeof parameter==='string' && parameter.trim()===parameter && parameter.length>0);
   for(const [type,parameters] of Object.entries(bindings)){
     for(const [key,value] of Object.entries(parameters)){
-      if(type===String(id)&&key==='ACCOUNT_CODE')assert.equal(value,'ref');
-      else assert.notEqual(value,'ref','Parameter ref is already assigned');
+      if(type===String(id)&&key==='ACCOUNT_CODE')assert.equal(value,parameter);
+      else assert.notEqual(value,parameter,'Recipient parameter is already assigned');
     }
   }
-  group.ACCOUNT_CODE='ref';
+  group.ACCOUNT_CODE=parameter;
   return bindings;
 }

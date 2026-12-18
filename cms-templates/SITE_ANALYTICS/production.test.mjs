@@ -272,3 +272,58 @@ test('Existing technical links gain only the missing term binding once',async()=
   await assert.rejects(configure(api,options),/unexpected bindings/);
   assert.equal(calls.length,2);
 });
+
+test('Internal partial tags retain the original campaign, click and visit through form submission',async()=>{
+  const {open,network}=tab();
+  const cid='01234567-89ab-7def-8123-456789abcde1';
+  const base='?utm_campaign=110&utm_medium=email&utm_source=sw&sl=mail&cid='+cid;
+  open(slug,base+'&utm_content=offer&utm_term=header');
+  open(slug,'?utm_content=second');
+  const page=open(demo,'?utm_term=footer');
+  let saved;
+  const form={cfg:{formTypeCode:'SNOW_REMOVAL_REQUEST_DEMO'},
+    _schema:{attributes:['SW_VISIT_ID','SW_LINK_CODE','SW_CID','SW_CAMPAIGN_KEY','SW_MEDIUM',
+      'SW_FIRST_SOURCE','SW_LAST_SOURCE','SW_CONTENT','SW_TERM'].map(code=>({code}))},
+    async _createForm(attrs){saved=attrs;return 70;}};
+  page.attach(form);
+  await form._createForm({});
+  await new Promise(resolve=>setImmediate(resolve));
+  const events=kind=>network.filter(([u])=>u.pathname.endsWith(kind)).map(([u])=>u.searchParams);
+  assert.equal(events('VISIT_STARTED').length,1);
+  assert.deepEqual({...saved},{SW_VISIT_ID:events('VISIT_STARTED')[0].get('visit_id'),
+    SW_LINK_CODE:'mail',SW_CID:cid,SW_CAMPAIGN_KEY:'110',SW_MEDIUM:'email',
+    SW_FIRST_SOURCE:'sw',SW_LAST_SOURCE:'sw',SW_CONTENT:'second',SW_TERM:'footer'});
+  const goal=events('GOAL_COMPLETED').at(-1);
+  assert.equal(goal.get('cid'),cid);
+  assert.equal(goal.get('term'),'footer');
+  assert.equal(goal.get('link_code'),'mail');
+});
+
+test('A different source, campaign or medium starts a new visit without stale placement data',async()=>{
+  for(const tag of ['utm_source=partner','utm_campaign=111','utm_medium=social']){
+    const {open,network}=tab();
+    open(slug,'?utm_campaign=110&utm_medium=email&utm_source=sw&sl=mail&utm_content=old&utm_term=old&cid=01234567-89ab-7def-8123-456789abcde1');
+    await new Promise(resolve=>setImmediate(resolve));
+    open(demo,'?'+tag);
+    await new Promise(resolve=>setImmediate(resolve));
+    const starts=network.filter(([u])=>u.pathname.endsWith('VISIT_STARTED'));
+    assert.equal(starts.length,2,tag);
+    const next=starts[1][0].searchParams;
+    assert.notEqual(next.get('visit_id'),starts[0][0].searchParams.get('visit_id'));
+    for(const field of ['link_code','term','content','cid'])assert(!next.has(field),field);
+  }
+});
+
+test('Setup finds existing technical types and links beyond the first 500 rows',async()=>{
+  const {data,api,calls}=fixture();
+  const options={production:true,apply:true,backup:async()=>{}};
+  await configure(api,options);
+  calls.length=0;
+  for(const entity of ['core-ads/impression-type','core-ads/short-link']){
+    data[entity].unshift(...Array.from({length:501},(_,i)=>({id:9000+i,code:'OTHER_'+i})));
+  }
+  const list=api.list;
+  api.list=async (entity,mapping,filters,size)=>(await list(entity,mapping,filters)).slice(0,size);
+  await configure(api,options);
+  assert.equal(calls.length,0);
+});

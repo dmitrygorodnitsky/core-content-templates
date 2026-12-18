@@ -18,8 +18,16 @@ export async function configure({list,call,m,ref,eq}, {apply=false,backup,only,p
     await call('/core-ads/api/'+name+'/save.json',{entities:[row],mappings});
   };
   const cols=[...m('id','code','attributes','nls','isAbstract'),ref('organization')];
-  const types=await list('core-ads/impression-type',cols,[],500);
-  const links=await list('core-ads/short-link',[...m('code','id','queryParameters','enabled','destinationUrl','attributes'),ref('organization'),ref('campaign'),ref('type')],[],500,site);
+  const linkCols=[...m('code','id','queryParameters','enabled','destinationUrl','attributes'),ref('organization'),ref('campaign'),ref('type')];
+  const codes=Object.keys(fields).filter(code=>!only||code===only);
+  assert(codes.length,'Unknown tracking event');
+  const types=[],links=[];
+  for(const code of codes){
+    const type=await one('core-ads/impression-type',code,cols);
+    const link=await one('core-ads/short-link',prefix+code,linkCols,site);
+    if(type) types.push(type);
+    if(link) links.push(link);
+  }
   const getCampaign=()=>one('core-ads/marketing-campaign','SERVICEWAND_SITE_TRAFFIC',[...m('id','code','enabled'),ref('organization'),ref('type')],site);
   let campaign=await getCampaign();
   if(campaign) {

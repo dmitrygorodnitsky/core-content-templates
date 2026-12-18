@@ -89,7 +89,18 @@
   };
   const explicit = !historyLoad && (external || link || ['utm_source','utm_medium','utm_campaign','utm_content','utm_term'].some(token));
   let visit = read(storage);
-  const newSource = explicit && ['SOURCE','MEDIUM','CAMPAIGN_KEY'].some(k=>incoming[k]!==visit?.last?.[k]);
+  // An internal CTA can refine an existing placement without starting a new acquisition.
+  const dimensions=['SOURCE','MEDIUM','CAMPAIGN_KEY'];
+  const partial=explicit && !external && !link && visit?.last && Date.now()-visit.at<idle &&
+    [['utm_source','SOURCE'],['utm_medium','MEDIUM'],['utm_campaign','CAMPAIGN_KEY']]
+      .every(([tag,key])=>!token(tag)||token(tag)===visit.last[key]);
+  if(partial) {
+    const {CONTENT,TERM}=incoming;
+    Object.assign(incoming,visit.last);
+    if(params.has('utm_content')) incoming.CONTENT=CONTENT;
+    if(params.has('utm_term')) incoming.TERM=TERM;
+  }
+  const newSource = explicit && dimensions.some(k=>incoming[k]!==visit?.last?.[k]);
   const page = () => ({PAGE_VIEW_ID:view, PAGE_CODE:config.page});
   const device = () => {
     const ua=navigator.userAgent;
@@ -142,7 +153,10 @@
     if(first) visit={id:uuid(),at:Date.now(),first:touch,last:touch,goals:[],cid};
     else {
       visit.at=Date.now();
-      if (updateTouch) {visit.last=touch;delete visit.cta;delete visit.click;delete visit.from;}
+      if (updateTouch) {
+        visit.last=touch;
+        if(!partial){delete visit.cta;delete visit.click;delete visit.from;}
+      }
       if (cid) visit.cid=cid;
     }
     const pending=visit.pending;

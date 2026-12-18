@@ -18,6 +18,11 @@ test('Bind ref to account code on shared email redirects only',()=>{
   link.queryParameters=recipientBindings(link);
   assert.deepEqual(recipientBindings(link),{7:{CONTENT:'placement',ACCOUNT_CODE:'ref'}});
   assert.throws(()=>recipientBindings({...link,queryParameters:{8:{USER_ID:'ref'}}}));
+  const alternate=recipientBindings({...link,queryParameters:{}},'recipient');
+  assert.deepEqual(alternate,{7:{ACCOUNT_CODE:'recipient'}});
+  assert.deepEqual(recipientBindings({...link,queryParameters:alternate}),alternate);
+  assert.throws(()=>recipientBindings(link,'recipient'));
+  assert.throws(()=>recipientBindings(link,'placement'));
   link.attributes[7].EVENT_KIND.value='LOGO_LOADED';
   assert.throws(()=>recipientBindings(link));
 });
