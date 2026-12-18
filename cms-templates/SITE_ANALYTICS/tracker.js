@@ -77,14 +77,17 @@
   const referrer = safe(()=>new URL(document.referrer))();
   const external = referrer && referrer.origin!==location.origin;
   const engine = external && referrer.hostname.match(/(?:^|\.)(google|bing|duckduckgo|yahoo|yandex|baidu)\.[a-z.]+$/i);
-  const link = token('sl');
+  // History navigation can also rebuild the document from scratch. Its original
+  // URL and referrer describe an earlier touch, not another marketing click.
+  const historyLoad = globalThis.performance?.getEntriesByType?.('navigation')?.[0]?.type === 'back_forward';
+  const link = historyLoad ? '' : token('sl');
   const supplied = link && validCid(params.get('cid')) ? params.get('cid') : '';
-  const incoming = {
+  const incoming = historyLoad ? {SOURCE:'direct',MEDIUM:'none'} : {
     SOURCE:token('utm_source') || (engine ? engine[1] : external ? 'referral' : 'direct'),
     MEDIUM:token('utm_medium') || (engine ? 'organic' : external ? 'referral' : 'none'),
     CAMPAIGN_KEY:token('utm_campaign'), CONTENT:token('utm_content'), LINK_CODE:link
   };
-  const explicit = external || link || ['utm_source','utm_medium','utm_campaign','utm_content'].some(token);
+  const explicit = !historyLoad && (external || link || ['utm_source','utm_medium','utm_campaign','utm_content'].some(token));
   let visit = read(storage);
   const newSource = explicit && ['SOURCE','MEDIUM','CAMPAIGN_KEY'].some(k=>incoming[k]!==visit?.last?.[k]);
   const page = () => ({PAGE_VIEW_ID:view, PAGE_CODE:config.page});

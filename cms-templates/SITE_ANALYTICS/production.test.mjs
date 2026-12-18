@@ -7,10 +7,10 @@ import {demo,slug,fields,extra} from './contract.mjs';
 const source=await buildTracker({production:true});
 function tab(){
   const network=[],store=new Map();
-  function open(path,query='',mode='LIVE',origin=productionHost,privacy={}) {
+  function open(path,query='',mode='LIVE',origin=productionHost,privacy={},navigation="navigate") {
     const dataset={swAnalytics:mode,page:productionPages[path]?.[1]||'SUBSCRIBE',salesCtas:'',demo_requested:'true'};
     const listeners={};
-    const ctx={clearTimeout,crypto,URL,URLSearchParams,AbortSignal,navigator:{userAgent:'Test',...privacy},location:new URL(path+query,origin),
+    const ctx={performance:{getEntriesByType:()=>[{type:navigation}]},clearTimeout,crypto,URL,URLSearchParams,AbortSignal,navigator:{userAgent:'Test',...privacy},location:new URL(path+query,origin),
       sessionStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},
       document:{referrer:'',querySelector:key=>key==='[data-sw-analytics]'?{dataset}:null,querySelectorAll:()=>[],
         createElement:()=>({append(){},style:{},children:[]}),body:{append(){}},addEventListener(){}},
@@ -192,5 +192,33 @@ test('cached form uses the latest click and honours a later tab opt-out',async()
     assert.equal(saved.SW_LINK_CODE,'B');
     assert.equal(saved.SW_CID,'01234567-89ab-7def-8123-456789abcde2');
     assert.equal(network.at(-1)[0].searchParams.get('cid'),saved.SW_CID);
+  }
+});
+
+test('Back without page cache keeps the latest visit and does not replay the old URL',async()=>{
+  for(const campaign of [123,456]){
+    const {open,network}=tab();
+    const a='?utm_campaign=123&utm_source=partner&sl=A&cid=01234567-89ab-7def-8123-456789abcde1';
+    const b='?utm_campaign='+campaign+'&utm_source=partner&sl=B&cid=01234567-89ab-7def-8123-456789abcde2';
+    open(demo,a);
+    open(slug,b);
+    const returned=open(demo,a,'LIVE',productionHost,{},'back_forward');
+    let saved;
+    const form={cfg:{formTypeCode:'SNOW_REMOVAL_REQUEST_DEMO'},
+      _schema:{attributes:['SW_VISIT_ID','SW_LINK_CODE','SW_CID','SW_CAMPAIGN_KEY'].map(code=>({code}))},
+      async _createForm(attrs){saved=attrs;return 7;}};
+    returned.attach(form);
+    await form._createForm({});
+    await new Promise(resolve=>setImmediate(resolve));
+    const starts=network.filter(([u])=>u.pathname.endsWith('VISIT_STARTED'));
+    assert.equal(starts.length,campaign===123?1:2);
+    assert.equal(saved.SW_VISIT_ID,starts.at(-1)[0].searchParams.get('visit_id'));
+    assert.equal(saved.SW_CAMPAIGN_KEY,String(campaign));
+    assert.equal(saved.SW_LINK_CODE,'B');
+    assert.equal(saved.SW_CID,new URLSearchParams(b).get('cid'));
+    assert.equal(network.at(-1)[0].searchParams.get('cid'),saved.SW_CID);
+    open(demo,a);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(network.at(-1)[0].searchParams.get('cid'),new URLSearchParams(a).get('cid'));
   }
 });
