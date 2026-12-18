@@ -1,0 +1,20 @@
+{
+  "workflows": [
+    {
+      "code": "SW_DEMO_CALENDAR_PROJECT",
+      "name": "Sales demo calendar project",
+      "entityType": "com.pixelnation.svc.domain.Project",
+      "initialState": "ACTIVE",
+      "states": [{"code": "ACTIVE", "name": "Active"}],
+      "events": []
+    },
+    {
+      "code": "SW_DEMO_CALENDAR_TASK",
+      "name": "Sales demo calendar task",
+      "entityType": "com.pixelnation.svc.domain.Task",
+      "initialState": "ACTIVE",
+      "states": [{"code": "ACTIVE", "name": "Active"}],
+      "events": []
+    }
+  ]
+}

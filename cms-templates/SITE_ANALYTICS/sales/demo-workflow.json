@@ -1,0 +1,17 @@
+{
+  "workflows": [{
+    "code": "SERVICEWAND_SALES_DEMO",
+    "entityType": "com.pixelnation.svc.domain.Appointment",
+    "name": "ServiceWand sales demo",
+    "initialState": "SCHEDULED",
+    "states": [
+      {"code": "SCHEDULED", "name": "Scheduled"},
+      {"code": "COMPLETED", "name": "Completed"},
+      {"code": "CANCELED", "name": "Canceled"}
+    ],
+    "events": [
+      {"code": "SCHEDULED-COMPLETED", "name": "Mark held", "source": "SCHEDULED", "targets": ["COMPLETED"]},
+      {"code": "SCHEDULED-CANCELED", "name": "Cancel demo", "source": "SCHEDULED", "targets": ["CANCELED"]}
+    ]
+  }]
+}
